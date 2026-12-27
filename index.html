@@ -269,6 +269,7 @@
     let codeExpiresAt = 0;
     let timerInterval = null;
     let brokerIndex = 0;
+    let isConnectingFromQR = false;
 
     const brokers = [
       'wss://broker.emqx.io:8084/mqtt',
@@ -297,7 +298,6 @@
     }
 
     function startHost() {
-      // Kısa 4 haneli oda kodu
       currentRoom = Math.floor(1000 + Math.random() * 9000).toString();
       document.getElementById('roomLabel').textContent = 'Oda: ' + currentRoom;
       document.getElementById('hostRoomCode').textContent = currentRoom;
@@ -320,6 +320,7 @@
     }
 
     function showJoin() {
+      isConnectingFromQR = false;
       document.getElementById('camError').classList.add('hidden');
       showScreen('screenJoin');
     }
@@ -337,9 +338,18 @@
       return match ? match[1] : '';
     }
 
+    function connectDirectRoom(roomCode) {
+      currentRoom = roomCode;
+      document.getElementById('joinCodeInput').value = roomCode;
+      document.getElementById('roomLabel').textContent = 'Oda: ' + currentRoom;
+      setBadge('QR okundu, bağlanıyor...', 'wait');
+      connectMQTT(false);
+    }
+
     function startCameraScanner() {
       const errEl = document.getElementById('camError');
       errEl.classList.add('hidden');
+      isConnectingFromQR = false;
 
       if (typeof Html5Qrcode === 'undefined') {
         errEl.textContent = 'QR tarayıcı kütüphanesi yüklenemedi. 4 haneli kodu elle girebilirsiniz.';
@@ -355,13 +365,14 @@
         html5Qr = new Html5Qrcode('reader');
         html5Qr.start(
           { facingMode: 'environment' },
-          { fps: 10, qrbox: { width: 220, height: 220 } },
+          { fps: 12, qrbox: { width: 220, height: 220 } },
           (decodedText) => {
+            if (isConnectingFromQR) return;
             const room = extractRoomCode(decodedText);
             if (room) {
+              isConnectingFromQR = true;
               stopCameraScanner();
-              document.getElementById('joinCodeInput').value = room;
-              connectToRoom();
+              connectDirectRoom(room);
             }
           },
           () => {}
@@ -382,11 +393,10 @@
       document.getElementById('btnStartCam').classList.remove('hidden');
       document.getElementById('btnStopCam').classList.add('hidden');
       if (html5Qr) {
+        const scanner = html5Qr;
+        html5Qr = null;
         try {
-          html5Qr.stop().then(() => {
-            html5Qr.clear();
-            html5Qr = null;
-          }).catch(() => {});
+          scanner.stop().then(() => scanner.clear()).catch(() => {});
         } catch (e) {}
       }
     }
@@ -398,13 +408,16 @@
         return;
       }
       stopCameraScanner();
-      currentRoom = val;
-      document.getElementById('roomLabel').textContent = 'Oda: ' + currentRoom;
-      connectMQTT(false);
+      connectDirectRoom(val);
     }
 
-    function connectMQTT(isHost) {
+    function connectMQTT(isHost, retriesLeft = 15) {
       if (typeof mqtt === 'undefined') {
+        if (retriesLeft > 0) {
+          setBadge('Kütüphane yükleniyor...', 'wait');
+          setTimeout(() => connectMQTT(isHost, retriesLeft - 1), 250);
+          return;
+        }
         setBadge('MQTT yüklenemedi', 'err');
         alert('Bağlantı kütüphanesi yüklenemedi. İnternetinizi kontrol edip sayfayı yenileyin.');
         return;
@@ -545,6 +558,7 @@
     }
 
     function resetAll() {
+      isConnectingFromQR = false;
       stopCameraScanner();
       if (timerInterval) clearInterval(timerInterval);
       if (client) {
@@ -560,14 +574,13 @@
       showScreen('screenHome');
     }
 
-    // URL'de ?room=1234 varsa (telefon kamerasıyla QR okutulduysa) otomatik bağlan
+    // URL'de ?room=1234 varsa (telefon kamerasıyla QR okutulduysa) direkt bağlan
     window.addEventListener('load', () => {
       const params = new URLSearchParams(window.location.search);
       const roomParam = params.get('room');
       if (roomParam && /^\d{4}$/.test(roomParam)) {
-        document.getElementById('joinCodeInput').value = roomParam;
-        showJoin();
-        setTimeout(connectToRoom, 600);
+        isConnectingFromQR = true;
+        connectDirectRoom(roomParam);
       }
     });
   </script>
