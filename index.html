@@ -1,811 +1,487 @@
-```html
 <!DOCTYPE html>
 <html lang="tr">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>QR Bağlantılı Doğrulama • Android & iPhone 11</title>
-    <!-- Tailwind CSS -->
-    <script src="https://cdn.tailwindcss.com"></script>
-    <!-- Google Fonts: Inter -->
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <!-- Lucide Icons -->
-    <script src="https://unpkg.com/lucide@latest"></script>
-    <!-- PeerJS (Sunucusuz P2P WebRTC) -->
-    <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-    <!-- QRCode.js (QR Oluşturma) -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
-    <!-- HTML5-QRCode (QR Tarama) -->
-    <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>QR Kod Doğrulama</title>
+  <!-- Hızlı ve güvenilir kütüphaneler -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" defer></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/mqtt/4.3.7/mqtt.min.js" defer></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #0f172a;
+      color: #f8fafc;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 16px;
+    }
+    .container {
+      width: 100%;
+      max-width: 420px;
+      background: #1e293b;
+      border-radius: 20px;
+      padding: 20px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.4);
+      position: relative;
+      z-index: 1;
+    }
+    .status-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 18px;
+      font-size: 13px;
+      background: #0f172a;
+      padding: 10px 14px;
+      border-radius: 12px;
+    }
+    .badge {
+      padding: 4px 10px;
+      border-radius: 99px;
+      font-weight: 600;
+      font-size: 12px;
+      background: #334155;
+      color: #e2e8f0;
+    }
+    .badge.ok { background: #16a34a; color: #fff; }
+    .badge.wait { background: #ca8a04; color: #fff; }
+    .badge.err { background: #dc2626; color: #fff; }
 
-    <style>
-        body {
-            font-family: 'Inter', sans-serif;
-            background: radial-gradient(circle at top right, #1e293b 0%, #0f172a 55%, #020617 100%);
-            min-height: 100vh;
-            -webkit-tap-highlight-color: transparent;
-        }
-        /* Sayısal input oklarını gizle */
-        input[type=number]::-webkit-inner-spin-button,
-        input[type=number]::-webkit-outer-spin-button {
-            -webkit-appearance: none;
-            margin: 0;
-        }
-        input[type=number] {
-            -moz-appearance: textfield;
-        }
-        /* QR Kod kapsayıcı düzeni */
-        #qrcode img, #qrcode canvas {
-            margin: 0 auto;
-            border-radius: 12px;
-        }
-        /* QR okuyucu video alanı */
-        #reader video {
-            border-radius: 16px;
-            object-fit: cover;
-        }
-        @keyframes popIn {
-            0% { transform: scale(0.95); opacity: 0; }
-            100% { transform: scale(1); opacity: 1; }
-        }
-        .animate-pop {
-            animation: popIn 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-        }
-        @keyframes shake {
-            0%, 100% { transform: translateX(0); }
-            20%, 60% { transform: translateX(-6px); }
-            40%, 80% { transform: translateX(6px); }
-        }
-        .animate-shake {
-            animation: shake 0.4s ease-in-out;
-        }
-    </style>
+    h1 { font-size: 20px; text-align: center; margin-bottom: 8px; }
+    p.sub { font-size: 13px; color: #94a3b8; text-align: center; margin-bottom: 20px; }
+
+    .btn {
+      display: block;
+      width: 100%;
+      padding: 15px;
+      margin-bottom: 12px;
+      border: none;
+      border-radius: 14px;
+      font-size: 16px;
+      font-weight: 700;
+      cursor: pointer;
+      touch-action: manipulation;
+      user-select: none;
+      transition: transform 0.08s ease, opacity 0.15s ease;
+    }
+    .btn:active { transform: scale(0.97); opacity: 0.9; }
+    .btn-primary { background: #3b82f6; color: #fff; }
+    .btn-secondary { background: #10b981; color: #fff; }
+    .btn-ghost { background: #334155; color: #e2e8f0; font-size: 14px; padding: 11px; }
+
+    .hidden { display: none !important; }
+
+    #qrcode {
+      background: #fff;
+      padding: 14px;
+      border-radius: 14px;
+      display: inline-flex;
+      justify-content: center;
+      margin: 12px auto;
+    }
+    .qr-wrap { text-align: center; }
+    .room-code-text {
+      font-size: 28px;
+      font-weight: 800;
+      letter-spacing: 6px;
+      color: #38bdf8;
+      margin: 8px 0;
+    }
+    input.text-input {
+      width: 100%;
+      padding: 14px;
+      border-radius: 12px;
+      border: 2px solid #475569;
+      background: #0f172a;
+      color: #fff;
+      font-size: 20px;
+      text-align: center;
+      letter-spacing: 4px;
+      margin-bottom: 12px;
+      outline: none;
+    }
+    input.text-input:focus { border-color: #3b82f6; }
+
+    .tabs {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 18px;
+    }
+    .tab {
+      flex: 1;
+      padding: 12px;
+      border: none;
+      border-radius: 12px;
+      background: #334155;
+      color: #cbd5e1;
+      font-weight: 700;
+      font-size: 15px;
+      cursor: pointer;
+    }
+    .tab.active { background: #3b82f6; color: #fff; }
+
+    .big-code {
+      font-size: 48px;
+      font-weight: 900;
+      letter-spacing: 10px;
+      text-align: center;
+      color: #38bdf8;
+      background: #0f172a;
+      padding: 20px 10px;
+      border-radius: 16px;
+      margin: 12px 0;
+    }
+    .timer { text-align: center; font-size: 14px; color: #94a3b8; margin-bottom: 14px; }
+
+    .pin-row {
+      display: flex;
+      justify-content: center;
+      gap: 10px;
+      margin: 14px 0 18px;
+    }
+    .pin-input {
+      width: 58px;
+      height: 66px;
+      border-radius: 14px;
+      border: 2px solid #475569;
+      background: #0f172a;
+      color: #fff;
+      font-size: 28px;
+      font-weight: 800;
+      text-align: center;
+      outline: none;
+    }
+    .pin-input:focus { border-color: #10b981; }
+
+    .result-box {
+      margin-top: 14px;
+      padding: 14px;
+      border-radius: 12px;
+      text-align: center;
+      font-weight: 800;
+      font-size: 16px;
+    }
+    .result-ok { background: #166534; color: #bbf7d0; border: 1px solid #22c55e; }
+    .result-fail { background: #7f1d1d; color: #fecaca; border: 1px solid #ef4444; }
+  </style>
 </head>
-<body class="text-slate-100 antialiased flex flex-col items-center justify-center p-4 sm:p-6">
+<body>
 
-    <!-- Ana Kart -->
-    <main class="w-full max-w-md bg-slate-900/90 backdrop-blur-xl rounded-3xl shadow-2xl border border-slate-700/60 overflow-hidden">
+  <div class="container">
+    <div class="status-bar">
+      <span id="roomLabel">Oda: -</span>
+      <span id="statusBadge" class="badge">Hazır</span>
+    </div>
 
-        <!-- Üst Durum Çubuğu -->
-        <header class="bg-slate-950/60 border-b border-slate-800 px-5 py-3.5 flex items-center justify-between">
-            <div class="flex items-center gap-2">
-                <div class="w-7 h-7 rounded-lg bg-indigo-500/20 border border-indigo-500/30 flex items-center justify-center text-indigo-400">
-                    <i data-lucide="shield-check" class="w-4 h-4"></i>
-                </div>
-                <span class="text-sm font-bold tracking-tight text-slate-200">QR Doğrulama</span>
-            </div>
+    <!-- EKRAN 1: GİRİŞ -->
+    <div id="screenHome">
+      <h1>Cihaz Eşleştirme</h1>
+      <p class="sub">İki telefondan da bu sayfayı açın. Biri oda kursun, diğeri bağlansın.</p>
+      <button type="button" class="btn btn-primary" onclick="startHost()">QR Oluştur (Oda Kur)</button>
+      <button type="button" class="btn btn-secondary" onclick="showJoin()">QR Tara / Bağlan</button>
+    </div>
 
-            <div class="flex items-center gap-2">
-                <div id="conn-badge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-800 border border-slate-700 text-slate-400 text-[11px] font-semibold">
-                    <span id="conn-dot" class="w-2 h-2 rounded-full bg-slate-500"></span>
-                    <span id="conn-text">Bağlı Değil</span>
-                </div>
-                <button id="disconnect-btn" class="hidden p-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-400 border border-rose-500/30 transition-colors" title="Bağlantıyı Kes">
-                    <i data-lucide="power" class="w-3.5 h-3.5"></i>
-                </button>
-            </div>
-        </header>
+    <!-- EKRAN 2: ODA KUR (QR GÖSTER) -->
+    <div id="screenHost" class="hidden">
+      <h1>Oda Kuruldu</h1>
+      <p class="sub">Diğer telefondan bu 6 haneli kodu girin veya QR kodu okutun:</p>
+      <div class="qr-wrap">
+        <div id="qrcode"></div>
+        <div id="hostRoomCode" class="room-code-text">------</div>
+      </div>
+      <p class="sub" id="hostWaitText">Karşı cihazın bağlanması bekleniyor...</p>
+      <button type="button" class="btn btn-ghost" onclick="resetAll()">Geri Dön</button>
+    </div>
 
-        <!-- Bildirim Mesaj Kutusu (alert() yerine) -->
-        <div id="toast-box" class="hidden mx-5 mt-4 p-3 rounded-xl text-xs font-medium flex items-center gap-2.5 animate-pop"></div>
+    <!-- EKRAN 3: BAĞLAN -->
+    <div id="screenJoin" class="hidden">
+      <h1>Odaya Bağlan</h1>
+      <p class="sub">Diğer telefondaki 6 haneli oda kodunu yazıp Bağlan'a basın:</p>
+      <input id="joinCodeInput" type="tel" maxlength="6" class="text-input" placeholder="123456">
+      <button type="button" class="btn btn-secondary" onclick="connectToRoom()">Bağlan</button>
+      <button type="button" class="btn btn-ghost" onclick="resetAll()">Geri Dön</button>
+    </div>
 
-        <!-- ============================================== -->
-        <!-- 1. EKRAN: AÇILIŞ & CİHAZ/QR SEÇİMİ             -->
-        <!-- ============================================== -->
-        <section id="view-home" class="p-6 sm:p-7 animate-pop">
-            <div class="text-center mb-6">
-                <div class="w-16 h-16 rounded-2xl bg-gradient-to-br from-indigo-500/20 to-cyan-500/20 border border-indigo-500/30 flex items-center justify-center mx-auto mb-4 text-indigo-400 shadow-lg">
-                    <i data-lucide="qr-code" class="w-8 h-8"></i>
-                </div>
-                <h1 class="text-2xl font-extrabold text-white tracking-tight">Cihazları Eşleştir</h1>
-                <p class="text-xs text-slate-400 mt-2 leading-relaxed">
-                    Android ve iPhone 11'i QR kod ile doğrudan birbirine bağlayın. Bağlandıktan sonra <strong class="text-slate-200">her iki cihaz da</strong> kod verip alabilir.
-                </p>
-            </div>
+    <!-- EKRAN 4: ANA EKRAN (İKİ YÖNLÜ KOD VER / AL) -->
+    <div id="screenMain" class="hidden">
+      <div class="tabs">
+        <button type="button" id="tabGive" class="tab active" onclick="switchTab('give')">Kod Ver</button>
+        <button type="button" id="tabReceive" class="tab" onclick="switchTab('receive')">Kod Al</button>
+      </div>
 
-            <!-- Opsiyonel Cihaz Etiketi Seçimi -->
-            <div class="mb-6">
-                <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-2 text-center">Bu cihaz (isteğe bağlı)</div>
-                <div class="grid grid-cols-2 gap-2.5">
-                    <button type="button" data-device="Android" class="device-chip flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-xs font-semibold transition-all">
-                        <i data-lucide="smartphone" class="w-3.5 h-3.5"></i>
-                        <span>Android</span>
-                    </button>
-                    <button type="button" data-device="iPhone 11" class="device-chip flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl border border-slate-700 bg-slate-800/60 text-slate-400 hover:border-slate-600 text-xs font-semibold transition-all">
-                        <i data-lucide="smartphone" class="w-3.5 h-3.5"></i>
-                        <span>iPhone 11</span>
-                    </button>
-                </div>
-            </div>
+      <!-- KOD VER -->
+      <div id="panelGive">
+        <p class="sub">Rastgele 4 haneli kod üretin ve karşı cihaza söyleyin:</p>
+        <div id="generatedCode" class="big-code">----</div>
+        <div id="codeTimer" class="timer">Kod üretilmedi</div>
+        <button type="button" class="btn btn-primary" onclick="generateAndSendCode()">Yeni Kod Üret</button>
+        <div id="giveResult" class="result-box hidden"></div>
+      </div>
 
-            <!-- Ana QR Aksiyonları -->
-            <div class="space-y-3">
-                <button id="btn-create-qr" class="w-full group flex items-center gap-4 p-4 rounded-2xl border border-indigo-500/40 bg-indigo-600/20 hover:bg-indigo-600/30 active:scale-[0.98] transition-all text-left shadow-lg shadow-indigo-950/40">
-                    <div class="w-12 h-12 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0 shadow-md">
-                        <i data-lucide="qr-code" class="w-6 h-6"></i>
-                    </div>
-                    <div class="flex-1">
-                        <div class="font-bold text-white text-base">QR Oluştur</div>
-                        <div class="text-xs text-indigo-200/80 mt-0.5">Bağlantıyı başlat ve QR kodu göster</div>
-                    </div>
-                    <i data-lucide="chevron-right" class="w-5 h-5 text-indigo-400 group-hover:translate-x-0.5 transition-transform"></i>
-                </button>
+      <!-- KOD AL -->
+      <div id="panelReceive" class="hidden">
+        <p class="sub">Karşı cihazın verdiği 4 haneli kodu girip onaylayın:</p>
+        <div class="pin-row">
+          <input type="tel" maxlength="1" class="pin-input" id="p0" oninput="pinMove(0)" onkeydown="pinBack(event,0)">
+          <input type="tel" maxlength="1" class="pin-input" id="p1" oninput="pinMove(1)" onkeydown="pinBack(event,1)">
+          <input type="tel" maxlength="1" class="pin-input" id="p2" oninput="pinMove(2)" onkeydown="pinBack(event,2)">
+          <input type="tel" maxlength="1" class="pin-input" id="p3" oninput="pinMove(3)" onkeydown="pinBack(event,3)">
+        </div>
+        <button type="button" class="btn btn-secondary" onclick="verifyCode()">Onayla</button>
+        <div id="receiveResult" class="result-box hidden"></div>
+      </div>
 
-                <button id="btn-scan-qr" class="w-full group flex items-center gap-4 p-4 rounded-2xl border border-cyan-500/40 bg-cyan-600/15 hover:bg-cyan-600/25 active:scale-[0.98] transition-all text-left shadow-lg shadow-cyan-950/40">
-                    <div class="w-12 h-12 rounded-xl bg-cyan-600 text-white flex items-center justify-center shrink-0 shadow-md">
-                        <i data-lucide="scan-line" class="w-6 h-6"></i>
-                    </div>
-                    <div class="flex-1">
-                        <div class="font-bold text-white text-base">QR Tara / Bağlan</div>
-                        <div class="text-xs text-cyan-200/80 mt-0.5">Diğer telefondaki QR kodu okut</div>
-                    </div>
-                    <i data-lucide="chevron-right" class="w-5 h-5 text-cyan-400 group-hover:translate-x-0.5 transition-transform"></i>
-                </button>
-            </div>
-        </section>
+      <button type="button" class="btn btn-ghost" style="margin-top:16px;" onclick="resetAll()">Baştan Başla / Çıkış</button>
+    </div>
+  </div>
 
-        <!-- ============================================== -->
-        <!-- 2. EKRAN: QR OLUŞTUR (HOST)                    -->
-        <!-- ============================================== -->
-        <section id="view-create-qr" class="hidden p-6 sm:p-7 text-center animate-pop">
-            <h2 class="text-xl font-bold text-white">Diğer Telefondan Okutun</h2>
-            <p class="text-xs text-slate-400 mt-1.5 mb-5">
-                Diğer cihazda <strong class="text-cyan-400">QR Tara / Bağlan</strong> seçip bu kodu okutun.
-            </p>
+  <script>
+    let client = null;
+    let currentRoom = '';
+    let topic = '';
+    let activeCode = '';
+    let codeExpiresAt = 0;
+    let timerInterval = null;
+    let brokerIndex = 0;
 
-            <!-- QR Kutusu -->
-            <div class="bg-white p-4 rounded-2xl inline-block shadow-xl mx-auto mb-4 min-w-[216px] min-h-[216px] flex items-center justify-center">
-                <div id="qrcode" class="flex items-center justify-center"></div>
-                <div id="qr-loading" class="text-slate-600 text-xs font-semibold flex flex-col items-center gap-2">
-                    <i data-lucide="loader-2" class="w-6 h-6 animate-spin text-indigo-600"></i>
-                    <span>Bağlantı kodu hazırlanıyor...</span>
-                </div>
-            </div>
+    const brokers = [
+      'wss://broker.emqx.io:8084/mqtt',
+      'wss://broker.hivemq.com:8884/mqtt'
+    ];
 
-            <!-- Manuel Oda Kodu -->
-            <div class="bg-slate-950/70 border border-slate-800 rounded-2xl p-3.5 mb-5">
-                <div class="text-[11px] text-slate-500 font-medium mb-1">Kamera yoksa manuel oda kodu:</div>
-                <div class="flex items-center justify-center gap-2">
-                    <span id="host-room-code" class="text-lg font-extrabold tracking-[0.2em] text-indigo-400">------</span>
-                    <button id="btn-copy-room" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors" title="Kodu Kopyala">
-                        <i data-lucide="copy" class="w-4 h-4"></i>
-                    </button>
-                </div>
-            </div>
+    function setBadge(text, type) {
+      const b = document.getElementById('statusBadge');
+      b.textContent = text;
+      b.className = 'badge ' + (type || '');
+    }
 
-            <div class="flex items-center justify-center gap-2 text-xs text-amber-400 mb-5">
-                <span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
-                <span>Karşı cihazın bağlanması bekleniyor...</span>
-            </div>
+    function showScreen(id) {
+      ['screenHome', 'screenHost', 'screenJoin', 'screenMain'].forEach(s => {
+        document.getElementById(s).classList.add('hidden');
+      });
+      document.getElementById(id).classList.remove('hidden');
+    }
 
-            <button class="btn-back-home w-full py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm font-semibold transition-colors">
-                Geri Dön
-            </button>
-        </section>
+    function switchTab(tab) {
+      const isGive = tab === 'give';
+      document.getElementById('tabGive').classList.toggle('active', isGive);
+      document.getElementById('tabReceive').classList.toggle('active', !isGive);
+      document.getElementById('panelGive').classList.toggle('hidden', !isGive);
+      document.getElementById('panelReceive').classList.toggle('hidden', isGive);
+    }
 
-        <!-- ============================================== -->
-        <!-- 3. EKRAN: QR TARA / MANUEL BAĞLAN (CLIENT)     -->
-        <!-- ============================================== -->
-        <section id="view-scan-qr" class="hidden p-6 sm:p-7 animate-pop">
-            <div class="text-center mb-4">
-                <h2 class="text-xl font-bold text-white">QR Kodu Tarayın</h2>
-                <p class="text-xs text-slate-400 mt-1">Kamerayı diğer telefondaki QR koda tutun.</p>
-            </div>
+    function startHost() {
+      currentRoom = Math.floor(100000 + Math.random() * 900000).toString();
+      document.getElementById('roomLabel').textContent = 'Oda: ' + currentRoom;
+      document.getElementById('hostRoomCode').textContent = currentRoom;
+      showScreen('screenHost');
 
-            <!-- Kamera Okuyucu Alanı -->
-            <div class="rounded-2xl overflow-hidden bg-slate-950 border border-slate-800 mb-4 relative min-h-[240px] flex items-center justify-center">
-                <div id="reader" class="w-full"></div>
-                <div id="camera-status" class="p-4 text-center text-xs text-slate-400">
-                    Kamera başlatılıyor...
-                </div>
-            </div>
-
-            <!-- Manuel Kod Girişi -->
-            <div class="bg-slate-950/70 border border-slate-800 rounded-2xl p-4 mb-4">
-                <label for="manual-room-input" class="block text-[11px] font-semibold text-slate-400 mb-2">
-                    Veya oda kodunu elle yazın:
-                </label>
-                <div class="flex gap-2">
-                    <input id="manual-room-input" type="text" maxlength="12" placeholder="Örn: A7K9M2" class="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm font-bold tracking-widest uppercase text-white placeholder-slate-600 outline-none focus:border-cyan-500">
-                    <button id="btn-manual-connect" class="px-4 py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 active:scale-95 text-white text-sm font-bold transition-all">
-                        Bağlan
-                    </button>
-                </div>
-            </div>
-
-            <button class="btn-back-home w-full py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm font-semibold transition-colors">
-                Geri Dön
-            </button>
-        </section>
-
-        <!-- ============================================== -->
-        <!-- 4. EKRAN: BAĞLANDI - İKİ YÖNLÜ KOD AL / VER    -->
-        <!-- ============================================== -->
-        <section id="view-connected" class="hidden p-5 sm:p-6 animate-pop">
-            <!-- Eşleşme Bilgisi -->
-            <div class="flex items-center justify-between bg-emerald-500/10 border border-emerald-500/25 rounded-2xl px-4 py-2.5 mb-5 text-xs">
-                <div class="flex items-center gap-2 text-emerald-300 font-semibold">
-                    <i data-lucide="link" class="w-4 h-4"></i>
-                    <span id="peer-info-label">Karşı cihaza bağlı</span>
-                </div>
-                <span class="text-emerald-400/80 font-mono text-[11px]" id="active-room-label"></span>
-            </div>
-
-            <!-- İki Yönlü Mod Sekmeleri (Kod Ver / Kod Al) -->
-            <div class="grid grid-cols-2 gap-1.5 bg-slate-950/80 p-1.5 rounded-2xl border border-slate-800 mb-6">
-                <button id="tab-send" class="py-2.5 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 transition-all bg-emerald-600 text-white shadow-md">
-                    <i data-lucide="key-round" class="w-4 h-4"></i>
-                    <span>Kod Ver</span>
-                </button>
-                <button id="tab-receive" class="py-2.5 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 transition-all text-slate-400 hover:text-white">
-                    <i data-lucide="shield-check" class="w-4 h-4"></i>
-                    <span>Kod Al</span>
-                </button>
-            </div>
-
-            <!-- PANEL A: KOD VER (GÖNDEREN) -->
-            <div id="panel-send" class="text-center">
-                <p class="text-xs text-slate-400 mb-4">
-                    Yeni bir 4 haneli kod üretin ve karşı telefondaki <strong class="text-slate-200">Kod Al</strong> ekranına girilmesini sağlayın.
-                </p>
-
-                <!-- Büyük Kod Ekranı -->
-                <div class="bg-slate-950/80 border border-slate-800 rounded-2xl p-6 mb-4 relative overflow-hidden">
-                    <div id="send-code-display" class="text-5xl sm:text-6xl font-extrabold tracking-[0.22em] text-slate-600 pl-2 select-all transition-colors">
-                        ----
-                    </div>
-
-                    <!-- Geri Sayım Çubuğu -->
-                    <div class="mt-5">
-                        <div class="flex justify-between text-[11px] font-semibold text-slate-400 mb-1.5">
-                            <span>Geçerlilik Süresi</span>
-                            <span id="send-timer-text">-- sn</span>
-                        </div>
-                        <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
-                            <div id="send-timer-bar" class="h-full bg-emerald-500 transition-all duration-1000 ease-linear" style="width: 0%"></div>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Karşı Taraftan Gelen Doğrulama Sonucu -->
-                <div id="send-status-box" class="min-h-[68px] mb-5 flex items-center justify-center">
-                    <div class="w-full p-3.5 rounded-2xl border border-slate-800 bg-slate-950/50 text-slate-400 text-xs flex items-center gap-3 text-left">
-                        <i data-lucide="clock" class="w-5 h-5 shrink-0 text-slate-500"></i>
-                        <span>Kod üretmek için aşağıdaki butona dokunun.</span>
-                    </div>
-                </div>
-
-                <button id="btn-generate-code" class="w-full py-4 rounded-2xl bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] text-white font-bold text-sm shadow-lg shadow-emerald-950/50 flex items-center justify-center gap-2 transition-all">
-                    <i data-lucide="refresh-cw" class="w-4 h-4"></i>
-                    <span>Yeni 4 Haneli Kod Üret</span>
-                </button>
-            </div>
-
-            <!-- PANEL B: KOD AL (DOĞRULAYAN) -->
-            <div id="panel-receive" class="hidden text-center">
-                <p class="text-xs text-slate-400 mb-5">
-                    Karşı cihazın <strong class="text-slate-200">Kod Ver</strong> ekranında görünen 4 haneli sayıyı girin.
-                </p>
-
-                <!-- 4 Haneli OTP Kutucukları -->
-                <div id="otp-container" class="flex justify-center gap-3 mb-4">
-                    <input type="number" maxlength="1" inputmode="numeric" class="otp-input w-14 h-16 sm:w-16 sm:h-[72px] text-center text-3xl font-extrabold bg-slate-950 border-2 border-slate-700 text-white rounded-2xl focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/20 outline-none transition-all" aria-label="1. hane">
-                    <input type="number" maxlength="1" inputmode="numeric" class="otp-input w-14 h-16 sm:w-16 sm:h-[72px] text-center text-3xl font-extrabold bg-slate-950 border-2 border-slate-700 text-white rounded-2xl focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/20 outline-none transition-all" aria-label="2. hane">
-                    <input type="number" maxlength="1" inputmode="numeric" class="otp-input w-14 h-16 sm:w-16 sm:h-[72px] text-center text-3xl font-extrabold bg-slate-950 border-2 border-slate-700 text-white rounded-2xl focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/20 outline-none transition-all" aria-label="3. hane">
-                    <input type="number" maxlength="1" inputmode="numeric" class="otp-input w-14 h-16 sm:w-16 sm:h-[72px] text-center text-3xl font-extrabold bg-slate-950 border-2 border-slate-700 text-white rounded-2xl focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/20 outline-none transition-all" aria-label="4. hane">
-                </div>
-
-                <button id="btn-clear-otp" class="text-xs text-slate-500 hover:text-slate-300 mb-5 transition-colors">
-                    Kutucukları Temizle
-                </button>
-
-                <!-- Doğrulama Sonuç Kutusu -->
-                <div id="receive-result-box" class="min-h-[68px] mb-5 flex items-center justify-center"></div>
-
-                <button id="btn-verify-code" class="w-full py-4 rounded-2xl bg-indigo-600 hover:bg-indigo-500 active:scale-[0.98] text-white font-bold text-sm shadow-lg shadow-indigo-950/50 flex items-center justify-center gap-2 transition-all">
-                    <i data-lucide="check-circle-2" class="w-5 h-5"></i>
-                    <span>Onayla</span>
-                </button>
-            </div>
-        </section>
-
-    </main>
-
-    <!-- Alt Bilgi -->
-    <footer class="mt-5 text-center text-[11px] text-slate-500 max-w-sm">
-        Sunucusuz PeerJS WebRTC bağlantısı • GitHub Pages uyumlu
-    </footer>
-
-    <script>
-        // İkonları başlat
-        lucide.createIcons();
-
-        // === Sabitler ve Durum ===
-        const PEER_PREFIX = 'qr-auth-tr-';
-        let myDeviceName = 'Android';
-        let remoteDeviceName = 'Diğer Cihaz';
-        let peer = null;
-        let conn = null;
-        let html5QrCode = null;
-        let currentRoomCode = '';
-
-        // Kod ver/al durumu
-        let myGeneratedCode = null;       // Bu cihazın ürettiği kod
-        let receivedActiveCode = null;    // Karşı cihazdan gelen aktif kod
-        let receivedCodeExpiresAt = 0;    // Karşı kodun bitiş zamanı
-        let countdownInterval = null;
-        let remainingSeconds = 0;
-
-        // === DOM Elemanları ===
-        const viewHome = document.getElementById('view-home');
-        const viewCreateQr = document.getElementById('view-create-qr');
-        const viewScanQr = document.getElementById('view-scan-qr');
-        const viewConnected = document.getElementById('view-connected');
-
-        const connBadge = document.getElementById('conn-badge');
-        const connDot = document.getElementById('conn-dot');
-        const connText = document.getElementById('conn-text');
-        const disconnectBtn = document.getElementById('disconnect-btn');
-        const toastBox = document.getElementById('toast-box');
-
-        const qrContainer = document.getElementById('qrcode');
-        const qrLoading = document.getElementById('qr-loading');
-        const hostRoomCodeEl = document.getElementById('host-room-code');
-        const cameraStatus = document.getElementById('camera-status');
-        const manualRoomInput = document.getElementById('manual-room-input');
-
-        const peerInfoLabel = document.getElementById('peer-info-label');
-        const activeRoomLabel = document.getElementById('active-room-label');
-
-        const tabSend = document.getElementById('tab-send');
-        const tabReceive = document.getElementById('tab-receive');
-        const panelSend = document.getElementById('panel-send');
-        const panelReceive = document.getElementById('panel-receive');
-
-        const sendCodeDisplay = document.getElementById('send-code-display');
-        const sendTimerText = document.getElementById('send-timer-text');
-        const sendTimerBar = document.getElementById('send-timer-bar');
-        const sendStatusBox = document.getElementById('send-status-box');
-
-        const otpInputs = Array.from(document.querySelectorAll('.otp-input'));
-        const otpContainer = document.getElementById('otp-container');
-        const receiveResultBox = document.getElementById('receive-result-box');
-
-        // === Yardımcı Fonksiyonlar ===
-        function generateRoomCode() {
-            const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-            let code = '';
-            for (let i = 0; i < 6; i++) {
-                code += chars.charAt(Math.floor(Math.random() * chars.length));
-            }
-            return code;
+      // QR kodu güvenli şekilde çiz
+      const qrEl = document.getElementById('qrcode');
+      qrEl.innerHTML = '';
+      try {
+        if (typeof QRCode !== 'undefined') {
+          const url = window.location.origin + window.location.pathname + '?room=' + currentRoom;
+          new QRCode(qrEl, { text: url, width: 170, height: 170 });
+        } else {
+          qrEl.innerHTML = '<div style="color:#000;padding:20px;font-weight:bold;">QR yerine kodu girin:<br>' + currentRoom + '</div>';
         }
+      } catch (e) {
+        qrEl.innerHTML = '<div style="color:#000;padding:20px;font-weight:bold;">' + currentRoom + '</div>';
+      }
 
-        function showToast(msg, type = 'info') {
-            const styles = {
-                info: 'bg-slate-800 border border-slate-700 text-slate-200',
-                success: 'bg-emerald-500/15 border border-emerald-500/30 text-emerald-300',
-                error: 'bg-rose-500/15 border border-rose-500/30 text-rose-300',
-                warning: 'bg-amber-500/15 border border-amber-500/30 text-amber-300'
-            };
-            toastBox.className = `mx-5 mt-4 p-3 rounded-xl text-xs font-medium flex items-center gap-2.5 animate-pop ${styles[type] || styles.info}`;
-            toastBox.textContent = msg;
-            toastBox.classList.remove('hidden');
-            clearTimeout(toastBox._t);
-            toastBox._t = setTimeout(() => toastBox.classList.add('hidden'), 3500);
-        }
+      connectMQTT(true);
+    }
 
-        function showView(viewEl) {
-            [viewHome, viewCreateQr, viewScanQr, viewConnected].forEach(v => v.classList.add('hidden'));
-            viewEl.classList.remove('hidden');
-            lucide.createIcons();
-        }
+    function showJoin() {
+      showScreen('screenJoin');
+      setTimeout(() => {
+        const inp = document.getElementById('joinCodeInput');
+        if (inp) inp.focus();
+      }, 150);
+    }
 
-        function setConnectionStatus(status) {
-            if (status === 'connected') {
-                connBadge.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-[11px] font-semibold';
-                connDot.className = 'w-2 h-2 rounded-full bg-emerald-400';
-                connText.textContent = 'Bağlandı';
-                disconnectBtn.classList.remove('hidden');
-            } else if (status === 'connecting') {
-                connBadge.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-400 text-[11px] font-semibold';
-                connDot.className = 'w-2 h-2 rounded-full bg-amber-400 animate-pulse';
-                connText.textContent = 'Bağlanıyor...';
-                disconnectBtn.classList.add('hidden');
+    function connectToRoom() {
+      const val = document.getElementById('joinCodeInput').value.trim();
+      if (val.length !== 6) {
+        alert('Lütfen 6 haneli oda kodunu eksiksiz girin.');
+        return;
+      }
+      currentRoom = val;
+      document.getElementById('roomLabel').textContent = 'Oda: ' + currentRoom;
+      connectMQTT(false);
+    }
+
+    function connectMQTT(isHost) {
+      if (typeof mqtt === 'undefined') {
+        setBadge('MQTT yüklenemedi', 'err');
+        alert('Bağlantı kütüphanesi yüklenemedi. İnternet bağlantınızı kontrol edip sayfayı yenileyin.');
+        return;
+      }
+
+      if (client) {
+        try { client.end(true); } catch (e) {}
+      }
+
+      topic = 'qr_tr_app_' + currentRoom;
+      const url = brokers[brokerIndex % brokers.length];
+      setBadge('Bağlanıyor...', 'wait');
+
+      client = mqtt.connect(url, {
+        clientId: 'dev_' + Math.random().toString(16).slice(2, 10),
+        clean: true,
+        connectTimeout: 6000,
+        reconnectPeriod: 3000
+      });
+
+      client.on('connect', () => {
+        setBadge(isHost ? 'Eşleşme bekleniyor' : 'Odaya bağlanıldı', 'wait');
+        client.subscribe(topic, (err) => {
+          if (!err && !isHost) {
+            sendMsg({ type: 'join' });
+          }
+        });
+      });
+
+      client.on('message', (t, payload) => {
+        try {
+          const data = JSON.parse(payload.toString());
+          if (data.sender === client.options.clientId) return;
+
+          if (data.type === 'join') {
+            sendMsg({ type: 'ready' });
+            setBadge('Bağlandı ✓', 'ok');
+            showScreen('screenMain');
+          } else if (data.type === 'ready') {
+            setBadge('Bağlandı ✓', 'ok');
+            showScreen('screenMain');
+          } else if (data.type === 'code') {
+            activeCode = data.code;
+            codeExpiresAt = data.expiresAt;
+            switchTab('receive');
+            clearPins();
+            showResult('receiveResult', 'Yeni kod geldi! Lütfen girip onaylayın.', true);
+          } else if (data.type === 'result') {
+            if (data.status === 'ok') {
+              showResult('giveResult', 'İşlem onaylandı ✓', true);
             } else {
-                connBadge.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-800 border border-slate-700 text-slate-400 text-[11px] font-semibold';
-                connDot.className = 'w-2 h-2 rounded-full bg-slate-500';
-                connText.textContent = 'Bağlı Değil';
-                disconnectBtn.classList.add('hidden');
+              showResult('giveResult', 'İşlem onaylanamadı ✗', false);
             }
+          }
+        } catch (e) {}
+      });
+
+      client.on('error', () => {
+        setBadge('Bağlantı hatası', 'err');
+        brokerIndex++;
+      });
+
+      client.on('offline', () => {
+        setBadge('Bağlantı koptu', 'err');
+      });
+    }
+
+    function sendMsg(obj) {
+      if (client && client.connected && topic) {
+        obj.sender = client.options.clientId;
+        client.publish(topic, JSON.stringify(obj));
+      }
+    }
+
+    function generateAndSendCode() {
+      activeCode = Math.floor(1000 + Math.random() * 9000).toString();
+      codeExpiresAt = Date.now() + 60000;
+      document.getElementById('generatedCode').textContent = activeCode;
+      document.getElementById('giveResult').classList.add('hidden');
+      sendMsg({ type: 'code', code: activeCode, expiresAt: codeExpiresAt });
+
+      if (timerInterval) clearInterval(timerInterval);
+      timerInterval = setInterval(() => {
+        const left = Math.ceil((codeExpiresAt - Date.now()) / 1000);
+        if (left <= 0) {
+          clearInterval(timerInterval);
+          document.getElementById('codeTimer').textContent = 'Süre doldu, yeni kod üretin';
+          activeCode = '';
+        } else {
+          document.getElementById('codeTimer').textContent = left + ' saniye geçerli';
         }
+      }, 500);
+    }
 
-        function renderResultBox(container, type, title, subtitle) {
-            const map = {
-                success: { cls: 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300', icon: 'check-circle' },
-                error: { cls: 'bg-rose-500/15 border-rose-500/40 text-rose-300', icon: 'x-circle' },
-                warning: { cls: 'bg-amber-500/15 border-amber-500/40 text-amber-300', icon: 'alert-triangle' },
-                waiting: { cls: 'bg-slate-950/60 border-slate-800 text-slate-400', icon: 'clock' }
-            };
-            const cfg = map[type] || map.waiting;
-            container.innerHTML = `
-                <div class="w-full p-3.5 rounded-2xl border ${cfg.cls} flex items-center gap-3 text-left animate-pop">
-                    <i data-lucide="${cfg.icon}" class="w-6 h-6 shrink-0"></i>
-                    <div>
-                        <div class="font-extrabold text-sm leading-tight">${title}</div>
-                        <div class="text-[11px] opacity-85 mt-0.5">${subtitle}</div>
-                    </div>
-                </div>
-            `;
-            lucide.createIcons();
-        }
+    function pinMove(i) {
+      const el = document.getElementById('p' + i);
+      el.value = el.value.replace(/\D/g, '').slice(0, 1);
+      if (el.value && i < 3) {
+        document.getElementById('p' + (i + 1)).focus();
+      }
+    }
 
-        // === Cihaz Etiketi Seçimi ===
-        document.querySelectorAll('.device-chip').forEach(btn => {
-            btn.addEventListener('click', () => {
-                myDeviceName = btn.dataset.device;
-                document.querySelectorAll('.device-chip').forEach(b => {
-                    b.className = 'device-chip flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl border border-slate-700 bg-slate-800/60 text-slate-400 hover:border-slate-600 text-xs font-semibold transition-all';
-                });
-                btn.className = 'device-chip flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-xs font-semibold transition-all';
-            });
-        });
+    function pinBack(e, i) {
+      if (e.key === 'Backspace' && !document.getElementById('p' + i).value && i > 0) {
+        document.getElementById('p' + (i - 1)).focus();
+      }
+    }
 
-        // === Temizleme ve Bağlantıyı Kesme ===
-        async function stopScanner() {
-            if (html5QrCode) {
-                try {
-                    if (html5QrCode.isScanning) {
-                        await html5QrCode.stop();
-                    }
-                    html5QrCode.clear();
-                } catch (e) {}
-                html5QrCode = null;
-            }
-        }
+    function clearPins() {
+      for (let i = 0; i < 4; i++) document.getElementById('p' + i).value = '';
+    }
 
-        function cleanupAll() {
-            stopScanner();
-            clearInterval(countdownInterval);
-            if (conn) {
-                try { conn.close(); } catch (e) {}
-                conn = null;
-            }
-            if (peer) {
-                try { peer.destroy(); } catch (e) {}
-                peer = null;
-            }
-            myGeneratedCode = null;
-            receivedActiveCode = null;
-            setConnectionStatus('disconnected');
-        }
+    function verifyCode() {
+      const entered = [0,1,2,3].map(i => document.getElementById('p' + i).value).join('');
+      if (entered.length !== 4) {
+        showResult('receiveResult', 'Lütfen 4 haneli kodu girin', false);
+        return;
+      }
+      if (!activeCode || Date.now() > codeExpiresAt) {
+        showResult('receiveResult', 'Geçerli kod yok veya süresi doldu', false);
+        sendMsg({ type: 'result', status: 'fail' });
+        return;
+      }
+      if (entered === activeCode) {
+        showResult('receiveResult', 'İşlem onaylandı ✓', true);
+        sendMsg({ type: 'result', status: 'ok' });
+      } else {
+        showResult('receiveResult', 'İşlem onaylanamadı ✗', false);
+        sendMsg({ type: 'result', status: 'fail' });
+      }
+    }
 
-        document.querySelectorAll('.btn-back-home').forEach(btn => {
-            btn.addEventListener('click', () => {
-                cleanupAll();
-                showView(viewHome);
-            });
-        });
+    function showResult(elId, msg, isOk) {
+      const el = document.getElementById(elId);
+      el.textContent = msg;
+      el.className = 'result-box ' + (isOk ? 'result-ok' : 'result-fail');
+      el.classList.remove('hidden');
+    }
 
-        disconnectBtn.addEventListener('click', () => {
-            cleanupAll();
-            showToast('Bağlantı kesildi.', 'info');
-            showView(viewHome);
-        });
+    function resetAll() {
+      if (timerInterval) clearInterval(timerInterval);
+      if (client) {
+        try { client.end(true); } catch (e) {}
+        client = null;
+      }
+      currentRoom = '';
+      activeCode = '';
+      document.getElementById('roomLabel').textContent = 'Oda: -';
+      document.getElementById('giveResult').classList.add('hidden');
+      document.getElementById('receiveResult').classList.add('hidden');
+      setBadge('Hazır', '');
+      showScreen('screenHome');
+    }
 
-        // === P2P Veri Kanalı Kurulumu ===
-        function setupConnection(dataConn, roomCode) {
-            conn = dataConn;
-            currentRoomCode = roomCode;
-
-            conn.on('open', () => {
-                stopScanner();
-                setConnectionStatus('connected');
-                activeRoomLabel.textContent = `#${roomCode}`;
-                showView(viewConnected);
-                showToast('Cihazlar başarıyla eşleşti!', 'success');
-                // Kendi cihaz adımızı gönder
-                conn.send({ type: 'hello', device: myDeviceName });
-            });
-
-            conn.on('data', (data) => {
-                handleIncomingData(data);
-            });
-
-            conn.on('close', () => {
-                showToast('Karşı cihaz bağlantıyı kapattı.', 'warning');
-                cleanupAll();
-                showView(viewHome);
-            });
-
-            conn.on('error', (err) => {
-                console.error('Bağlantı hatası:', err);
-                showToast('Bağlantı sırasında bir hata oluştu.', 'error');
-            });
-        }
-
-        function handleIncomingData(data) {
-            if (!data || !data.type) return;
-
-            if (data.type === 'hello') {
-                remoteDeviceName = data.device || 'Karşı Cihaz';
-                peerInfoLabel.textContent = `${remoteDeviceName} bağlı`;
-            } else if (data.type === 'new_code') {
-                // Karşı cihaz yeni bir 4 haneli kod üretti
-                receivedActiveCode = String(data.code);
-                receivedCodeExpiresAt = data.expiresAt || (Date.now() + 60000);
-                // Kullanıcıyı bilgilendir
-                showToast(`${remoteDeviceName} yeni bir kod üretti!`, 'info');
-                // Kod Al ekranındaysa eski sonucu temizle
-                receiveResultBox.innerHTML = '';
-            } else if (data.type === 'verify_result') {
-                // Karşı cihaz bizim ürettiğimiz kodu denedi
-                if (data.success) {
-                    renderResultBox(sendStatusBox, 'success', 'İşlem onaylandı', `${remoteDeviceName} doğru kodu girdi.`);
-                    clearInterval(countdownInterval);
-                    sendTimerText.textContent = 'Onaylandı';
-                    sendTimerBar.className = 'h-full bg-emerald-500 transition-all';
-                    sendTimerBar.style.width = '100%';
-                } else {
-                    renderResultBox(sendStatusBox, 'error', 'İşlem onaylanamadı', `${remoteDeviceName} yanlış kod girdi.`);
-                }
-            }
-        }
-
-        // === 1. QR OLUŞTUR (HOST) ===
-        document.getElementById('btn-create-qr').addEventListener('click', () => {
-            cleanupAll();
-            showView(viewCreateQr);
-            setConnectionStatus('connecting');
-
-            qrContainer.innerHTML = '';
-            qrLoading.classList.remove('hidden');
-            currentRoomCode = generateRoomCode();
-            hostRoomCodeEl.textContent = currentRoomCode;
-
-            peer = new Peer(PEER_PREFIX + currentRoomCode);
-
-            peer.on('open', () => {
-                qrLoading.classList.add('hidden');
-                // Doğrudan bağlantı URL'si veya oda kodu QR'a yazılır
-                const qrPayload = currentRoomCode;
-                new QRCode(qrContainer, {
-                    text: qrPayload,
-                    width: 192,
-                    height: 192,
-                    colorDark: '#0f172a',
-                    colorLight: '#ffffff',
-                    correctLevel: QRCode.CorrectLevel.M
-                });
-            });
-
-            peer.on('connection', (dataConn) => {
-                setupConnection(dataConn, currentRoomCode);
-            });
-
-            peer.on('error', (err) => {
-                console.error('Peer hatası:', err);
-                showToast('Oda oluşturulamadı. Tekrar deneyin.', 'error');
-                setConnectionStatus('disconnected');
-            });
-        });
-
-        // Oda kodunu kopyala
-        document.getElementById('btn-copy-room').addEventListener('click', () => {
-            if (!currentRoomCode) return;
-            const t = document.createElement('input');
-            t.value = currentRoomCode;
-            document.body.appendChild(t);
-            t.select();
-            document.execCommand('copy');
-            document.body.removeChild(t);
-            showToast('Oda kodu kopyalandı!', 'success');
-        });
-
-        // === 2. QR TARA / MANUEL BAĞLAN (CLIENT) ===
-        document.getElementById('btn-scan-qr').addEventListener('click', async () => {
-            cleanupAll();
-            showView(viewScanQr);
-            cameraStatus.classList.remove('hidden');
-            cameraStatus.textContent = 'Kamera başlatılıyor...';
-
-            try {
-                html5QrCode = new Html5Qrcode('reader');
-                await html5QrCode.start(
-                    { facingMode: 'environment' },
-                    { fps: 10, qrbox: { width: 200, height: 200 } },
-                    (decodedText) => {
-                        const cleanCode = decodedText.trim().toUpperCase();
-                        if (cleanCode.length >= 4) {
-                            stopScanner();
-                            connectToHost(cleanCode);
-                        }
-                    },
-                    () => {}
-                );
-                cameraStatus.classList.add('hidden');
-            } catch (err) {
-                cameraStatus.textContent = 'Kamera açılamadı veya izin verilmedi. Aşağıya oda kodunu elle yazabilirsiniz.';
-            }
-        });
-
-        document.getElementById('btn-manual-connect').addEventListener('click', () => {
-            const code = manualRoomInput.value.trim().toUpperCase();
-            if (code.length < 4) {
-                showToast('Lütfen geçerli bir oda kodu girin.', 'warning');
-                return;
-            }
-            stopScanner();
-            connectToHost(code);
-        });
-
-        function connectToHost(roomCode) {
-            setConnectionStatus('connecting');
-            showToast(`${roomCode} odasına bağlanılıyor...`, 'info');
-
-            if (peer) {
-                try { peer.destroy(); } catch (e) {}
-            }
-
-            peer = new Peer();
-            peer.on('open', () => {
-                const dataConn = peer.connect(PEER_PREFIX + roomCode, { reliable: true });
-                setupConnection(dataConn, roomCode);
-            });
-
-            peer.on('error', (err) => {
-                console.error('Bağlantı hatası:', err);
-                showToast('Oda bulunamadı. Kodu kontrol edin.', 'error');
-                setConnectionStatus('disconnected');
-            });
-        }
-
-        // === İKİ YÖNLÜ SEKME DEĞİŞTİRME ===
-        tabSend.addEventListener('click', () => {
-            panelSend.classList.remove('hidden');
-            panelReceive.classList.add('hidden');
-            tabSend.className = 'py-2.5 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 transition-all bg-emerald-600 text-white shadow-md';
-            tabReceive.className = 'py-2.5 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 transition-all text-slate-400 hover:text-white';
-        });
-
-        tabReceive.addEventListener('click', () => {
-            panelReceive.classList.remove('hidden');
-            panelSend.classList.add('hidden');
-            tabReceive.className = 'py-2.5 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 transition-all bg-indigo-600 text-white shadow-md';
-            tabSend.className = 'py-2.5 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 transition-all text-slate-400 hover:text-white';
-            setTimeout(() => otpInputs[0].focus(), 100);
-        });
-
-        // === KOD VER (GÖNDEREN) ===
-        document.getElementById('btn-generate-code').addEventListener('click', () => {
-            if (!conn || !conn.open) {
-                showToast('Önce karşı cihaza bağlanın.', 'error');
-                return;
-            }
-            myGeneratedCode = Math.floor(1000 + Math.random() * 9000).toString();
-            const expiresAt = Date.now() + 60000;
-
-            sendCodeDisplay.textContent = myGeneratedCode;
-            sendCodeDisplay.classList.remove('text-slate-600');
-            sendCodeDisplay.classList.add('text-white', 'animate-pop');
-            setTimeout(() => sendCodeDisplay.classList.remove('animate-pop'), 300);
-
-            renderResultBox(sendStatusBox, 'waiting', 'Doğrulama bekleniyor', 'Karşı cihazın kodu girmesi bekleniyor...');
-
-            // Karşı cihaza gönder
-            conn.send({
-                type: 'new_code',
-                code: myGeneratedCode,
-                expiresAt: expiresAt
-            });
-
-            // 60 saniyelik geri sayım
-            clearInterval(countdownInterval);
-            remainingSeconds = 60;
-            updateTimerUI();
-            countdownInterval = setInterval(() => {
-                remainingSeconds--;
-                updateTimerUI();
-                if (remainingSeconds <= 0) {
-                    clearInterval(countdownInterval);
-                    myGeneratedCode = null;
-                    sendCodeDisplay.textContent = '----';
-                    sendCodeDisplay.classList.remove('text-white');
-                    sendCodeDisplay.classList.add('text-slate-600');
-                    renderResultBox(sendStatusBox, 'warning', 'Süre doldu', 'Yeni bir kod üretin.');
-                }
-            }, 1000);
-        });
-
-        function updateTimerUI() {
-            sendTimerText.textContent = `${remainingSeconds} sn`;
-            const pct = (remainingSeconds / 60) * 100;
-            sendTimerBar.style.width = `${pct}%`;
-            if (remainingSeconds <= 15) {
-                sendTimerBar.className = 'h-full bg-rose-500 transition-all duration-1000 ease-linear';
-            } else {
-                sendTimerBar.className = 'h-full bg-emerald-500 transition-all duration-1000 ease-linear';
-            }
-        }
-
-        // === KOD AL (DOĞRULAYAN) ===
-        document.getElementById('btn-clear-otp').addEventListener('click', () => {
-            otpInputs.forEach(i => i.value = '');
-            receiveResultBox.innerHTML = '';
-            otpInputs[0].focus();
-        });
-
-        document.getElementById('btn-verify-code').addEventListener('click', verifyEnteredCode);
-
-        function verifyEnteredCode() {
-            const entered = otpInputs.map(i => i.value).join('');
-            if (entered.length < 4) {
-                renderResultBox(receiveResultBox, 'warning', 'Eksik Kod', 'Lütfen 4 haneli kodun tamamını girin.');
-                triggerShake();
-                return;
-            }
-            if (!receivedActiveCode) {
-                renderResultBox(receiveResultBox, 'warning', 'Kod Bulunamadı', 'Karşı cihazın önce yeni kod üretmesi gerekir.');
-                triggerShake();
-                return;
-            }
-            if (Date.now() > receivedCodeExpiresAt) {
-                renderResultBox(receiveResultBox, 'warning', 'Kodun Süresi Doldu', 'Lütfen yeni kod üretilmesini isteyin.');
-                triggerShake();
-                return;
-            }
-
-            const isMatch = entered === receivedActiveCode;
-            if (isMatch) {
-                renderResultBox(receiveResultBox, 'success', 'İşlem onaylandı', 'Girdiğiniz kod karşı cihazla eşleşti.');
-            } else {
-                renderResultBox(receiveResultBox, 'error', 'İşlem onaylanamadı', 'Girdiğiniz kod yanlış, tekrar deneyin.');
-                triggerShake();
-            }
-
-            // Sonucu karşı cihaza anında bildir
-            if (conn && conn.open) {
-                conn.send({
-                    type: 'verify_result',
-                    success: isMatch
-                });
-            }
-        }
-
-        function triggerShake() {
-            otpContainer.classList.add('animate-shake');
-            setTimeout(() => otpContainer.classList.remove('animate-shake'), 400);
-        }
-
-        // OTP kutucukları otomatik geçiş ve yapıştırma
-        otpInputs.forEach((input, idx) => {
-            input.addEventListener('input', (e) => {
-                let v = e.target.value.replace(/[^0-9]/g, '');
-                if (v.length > 1) v = v.slice(-1);
-                e.target.value = v;
-                if (v !== '' && idx < otpInputs.length - 1) {
-                    otpInputs[idx + 1].focus();
-                }
-            });
-            input.addEventListener('keydown', (e) => {
-                if (e.key === 'Backspace' && e.target.value === '' && idx > 0) {
-                    otpInputs[idx - 1].focus();
-                } else if (e.key === 'Enter') {
-                    verifyEnteredCode();
-                }
-            });
-            input.addEventListener('paste', (e) => {
-                e.preventDefault();
-                const pasted = (e.clipboardData || window.clipboardData).getData('text').replace(/[^0-9]/g, '').slice(0, 4);
-                if (pasted) {
-                    pasted.split('').forEach((ch, i) => {
-                        if (otpInputs[i]) otpInputs[i].value = ch;
-                    });
-                    otpInputs[Math.min(pasted.length, otpInputs.length - 1)].focus();
-                }
-            });
-        });
-    </script>
+    // URL'de ?room=123456 varsa (QR okutularak açıldıysa) otomatik bağlan
+    window.addEventListener('load', () => {
+      const params = new URLSearchParams(window.location.search);
+      const roomParam = params.get('room');
+      if (roomParam && /^\d{6}$/.test(roomParam)) {
+        document.getElementById('joinCodeInput').value = roomParam;
+        showJoin();
+        setTimeout(connectToRoom, 600);
+      }
+    });
+  </script>
 </body>
 </html>
-```
