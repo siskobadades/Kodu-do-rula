@@ -4,9 +4,10 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>QR Kod Doğrulama</title>
-  <!-- Hızlı ve güvenilir kütüphaneler -->
+  <!-- Hızlı ve güvenilir CDN kütüphaneleri -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" defer></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/mqtt/4.3.7/mqtt.min.js" defer></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js" defer></script>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
     body {
@@ -52,13 +53,13 @@
     .badge.err { background: #dc2626; color: #fff; }
 
     h1 { font-size: 20px; text-align: center; margin-bottom: 8px; }
-    p.sub { font-size: 13px; color: #94a3b8; text-align: center; margin-bottom: 20px; }
+    p.sub { font-size: 13px; color: #94a3b8; text-align: center; margin-bottom: 16px; }
 
     .btn {
       display: block;
       width: 100%;
-      padding: 15px;
-      margin-bottom: 12px;
+      padding: 14px;
+      margin-bottom: 10px;
       border: none;
       border-radius: 14px;
       font-size: 16px;
@@ -71,6 +72,7 @@
     .btn:active { transform: scale(0.97); opacity: 0.9; }
     .btn-primary { background: #3b82f6; color: #fff; }
     .btn-secondary { background: #10b981; color: #fff; }
+    .btn-warn { background: #f59e0b; color: #0f172a; }
     .btn-ghost { background: #334155; color: #e2e8f0; font-size: 14px; padding: 11px; }
 
     .hidden { display: none !important; }
@@ -81,13 +83,20 @@
       border-radius: 14px;
       display: inline-flex;
       justify-content: center;
-      margin: 12px auto;
+      margin: 10px auto;
+    }
+    #reader {
+      width: 100%;
+      border-radius: 14px;
+      overflow: hidden;
+      background: #0f172a;
+      margin-bottom: 12px;
     }
     .qr-wrap { text-align: center; }
     .room-code-text {
-      font-size: 28px;
-      font-weight: 800;
-      letter-spacing: 6px;
+      font-size: 36px;
+      font-weight: 900;
+      letter-spacing: 10px;
       color: #38bdf8;
       margin: 8px 0;
     }
@@ -98,9 +107,10 @@
       border: 2px solid #475569;
       background: #0f172a;
       color: #fff;
-      font-size: 20px;
+      font-size: 26px;
+      font-weight: 800;
       text-align: center;
-      letter-spacing: 4px;
+      letter-spacing: 8px;
       margin-bottom: 12px;
       outline: none;
     }
@@ -167,6 +177,12 @@
     }
     .result-ok { background: #166534; color: #bbf7d0; border: 1px solid #22c55e; }
     .result-fail { background: #7f1d1d; color: #fecaca; border: 1px solid #ef4444; }
+    .divider {
+      text-align: center;
+      font-size: 12px;
+      color: #64748b;
+      margin: 10px 0;
+    }
   </style>
 </head>
 <body>
@@ -180,7 +196,7 @@
     <!-- EKRAN 1: GİRİŞ -->
     <div id="screenHome">
       <h1>Cihaz Eşleştirme</h1>
-      <p class="sub">İki telefondan da bu sayfayı açın. Biri oda kursun, diğeri bağlansın.</p>
+      <p class="sub">İki telefondan da bu sayfayı açın. Biri QR oluştursun, diğeri tarasın veya 4 haneli kodu girsin.</p>
       <button type="button" class="btn btn-primary" onclick="startHost()">QR Oluştur (Oda Kur)</button>
       <button type="button" class="btn btn-secondary" onclick="showJoin()">QR Tara / Bağlan</button>
     </div>
@@ -188,20 +204,25 @@
     <!-- EKRAN 2: ODA KUR (QR GÖSTER) -->
     <div id="screenHost" class="hidden">
       <h1>Oda Kuruldu</h1>
-      <p class="sub">Diğer telefondan bu 6 haneli kodu girin veya QR kodu okutun:</p>
+      <p class="sub">Diğer telefondan bu QR kodu taratın veya 4 haneli kodu girin:</p>
       <div class="qr-wrap">
         <div id="qrcode"></div>
-        <div id="hostRoomCode" class="room-code-text">------</div>
+        <div id="hostRoomCode" class="room-code-text">----</div>
       </div>
       <p class="sub" id="hostWaitText">Karşı cihazın bağlanması bekleniyor...</p>
       <button type="button" class="btn btn-ghost" onclick="resetAll()">Geri Dön</button>
     </div>
 
-    <!-- EKRAN 3: BAĞLAN -->
+    <!-- EKRAN 3: QR TARA / BAĞLAN -->
     <div id="screenJoin" class="hidden">
-      <h1>Odaya Bağlan</h1>
-      <p class="sub">Diğer telefondaki 6 haneli oda kodunu yazıp Bağlan'a basın:</p>
-      <input id="joinCodeInput" type="tel" maxlength="6" class="text-input" placeholder="123456">
+      <h1>QR Tara / Bağlan</h1>
+      <div id="reader" class="hidden"></div>
+      <button type="button" id="btnStartCam" class="btn btn-warn" onclick="startCameraScanner()">📷 Kamerayı Aç ve QR Tara</button>
+      <button type="button" id="btnStopCam" class="btn btn-ghost hidden" onclick="stopCameraScanner()">Kamerayı Kapat</button>
+      <p id="camError" class="sub hidden" style="color:#f87171;"></p>
+
+      <div class="divider">— veya 4 haneli oda kodunu yazın —</div>
+      <input id="joinCodeInput" type="tel" maxlength="4" class="text-input" placeholder="1234">
       <button type="button" class="btn btn-secondary" onclick="connectToRoom()">Bağlan</button>
       <button type="button" class="btn btn-ghost" onclick="resetAll()">Geri Dön</button>
     </div>
@@ -241,6 +262,7 @@
 
   <script>
     let client = null;
+    let html5Qr = null;
     let currentRoom = '';
     let topic = '';
     let activeCode = '';
@@ -275,12 +297,12 @@
     }
 
     function startHost() {
-      currentRoom = Math.floor(100000 + Math.random() * 900000).toString();
+      // Kısa 4 haneli oda kodu
+      currentRoom = Math.floor(1000 + Math.random() * 9000).toString();
       document.getElementById('roomLabel').textContent = 'Oda: ' + currentRoom;
       document.getElementById('hostRoomCode').textContent = currentRoom;
       showScreen('screenHost');
 
-      // QR kodu güvenli şekilde çiz
       const qrEl = document.getElementById('qrcode');
       qrEl.innerHTML = '';
       try {
@@ -288,29 +310,94 @@
           const url = window.location.origin + window.location.pathname + '?room=' + currentRoom;
           new QRCode(qrEl, { text: url, width: 170, height: 170 });
         } else {
-          qrEl.innerHTML = '<div style="color:#000;padding:20px;font-weight:bold;">QR yerine kodu girin:<br>' + currentRoom + '</div>';
+          qrEl.innerHTML = '<div style="color:#000;padding:16px;font-weight:bold;">Oda Kodu: ' + currentRoom + '</div>';
         }
       } catch (e) {
-        qrEl.innerHTML = '<div style="color:#000;padding:20px;font-weight:bold;">' + currentRoom + '</div>';
+        qrEl.innerHTML = '<div style="color:#000;padding:16px;font-weight:bold;">Oda Kodu: ' + currentRoom + '</div>';
       }
 
       connectMQTT(true);
     }
 
     function showJoin() {
+      document.getElementById('camError').classList.add('hidden');
       showScreen('screenJoin');
-      setTimeout(() => {
-        const inp = document.getElementById('joinCodeInput');
-        if (inp) inp.focus();
-      }, 150);
+    }
+
+    function extractRoomCode(text) {
+      if (!text) return '';
+      try {
+        if (text.includes('room=')) {
+          const u = new URL(text);
+          const r = u.searchParams.get('room');
+          if (r && /^\d{4}$/.test(r)) return r;
+        }
+      } catch (e) {}
+      const match = text.match(/\b(\d{4})\b/);
+      return match ? match[1] : '';
+    }
+
+    function startCameraScanner() {
+      const errEl = document.getElementById('camError');
+      errEl.classList.add('hidden');
+
+      if (typeof Html5Qrcode === 'undefined') {
+        errEl.textContent = 'QR tarayıcı kütüphanesi yüklenemedi. 4 haneli kodu elle girebilirsiniz.';
+        errEl.classList.remove('hidden');
+        return;
+      }
+
+      document.getElementById('reader').classList.remove('hidden');
+      document.getElementById('btnStartCam').classList.add('hidden');
+      document.getElementById('btnStopCam').classList.remove('hidden');
+
+      try {
+        html5Qr = new Html5Qrcode('reader');
+        html5Qr.start(
+          { facingMode: 'environment' },
+          { fps: 10, qrbox: { width: 220, height: 220 } },
+          (decodedText) => {
+            const room = extractRoomCode(decodedText);
+            if (room) {
+              stopCameraScanner();
+              document.getElementById('joinCodeInput').value = room;
+              connectToRoom();
+            }
+          },
+          () => {}
+        ).catch(() => {
+          stopCameraScanner();
+          errEl.textContent = 'Kamera açılamadı. Tarayıcıdan kamera izni verin veya 4 haneli kodu elle yazın.';
+          errEl.classList.remove('hidden');
+        });
+      } catch (e) {
+        stopCameraScanner();
+        errEl.textContent = 'Kamera başlatılırken hata oluştu.';
+        errEl.classList.remove('hidden');
+      }
+    }
+
+    function stopCameraScanner() {
+      document.getElementById('reader').classList.add('hidden');
+      document.getElementById('btnStartCam').classList.remove('hidden');
+      document.getElementById('btnStopCam').classList.add('hidden');
+      if (html5Qr) {
+        try {
+          html5Qr.stop().then(() => {
+            html5Qr.clear();
+            html5Qr = null;
+          }).catch(() => {});
+        } catch (e) {}
+      }
     }
 
     function connectToRoom() {
       const val = document.getElementById('joinCodeInput').value.trim();
-      if (val.length !== 6) {
-        alert('Lütfen 6 haneli oda kodunu eksiksiz girin.');
+      if (!/^\d{4}$/.test(val)) {
+        alert('Lütfen 4 haneli oda kodunu eksiksiz girin.');
         return;
       }
+      stopCameraScanner();
       currentRoom = val;
       document.getElementById('roomLabel').textContent = 'Oda: ' + currentRoom;
       connectMQTT(false);
@@ -319,7 +406,7 @@
     function connectMQTT(isHost) {
       if (typeof mqtt === 'undefined') {
         setBadge('MQTT yüklenemedi', 'err');
-        alert('Bağlantı kütüphanesi yüklenemedi. İnternet bağlantınızı kontrol edip sayfayı yenileyin.');
+        alert('Bağlantı kütüphanesi yüklenemedi. İnternetinizi kontrol edip sayfayı yenileyin.');
         return;
       }
 
@@ -327,7 +414,7 @@
         try { client.end(true); } catch (e) {}
       }
 
-      topic = 'qr_tr_app_' + currentRoom;
+      topic = 'qr_tr_4d_' + currentRoom;
       const url = brokers[brokerIndex % brokers.length];
       setBadge('Bağlanıyor...', 'wait');
 
@@ -458,6 +545,7 @@
     }
 
     function resetAll() {
+      stopCameraScanner();
       if (timerInterval) clearInterval(timerInterval);
       if (client) {
         try { client.end(true); } catch (e) {}
@@ -472,11 +560,11 @@
       showScreen('screenHome');
     }
 
-    // URL'de ?room=123456 varsa (QR okutularak açıldıysa) otomatik bağlan
+    // URL'de ?room=1234 varsa (telefon kamerasıyla QR okutulduysa) otomatik bağlan
     window.addEventListener('load', () => {
       const params = new URLSearchParams(window.location.search);
       const roomParam = params.get('room');
-      if (roomParam && /^\d{6}$/.test(roomParam)) {
+      if (roomParam && /^\d{4}$/.test(roomParam)) {
         document.getElementById('joinCodeInput').value = roomParam;
         showJoin();
         setTimeout(connectToRoom, 600);
